@@ -103,19 +103,85 @@ namespace mediasoupclient
 		return this->pc->GetStats();
 	}
 
-	void Handler::UpdateIceServers(const json& iceServerUris)
+	void Handler::UpdateIceServers(const json& iceServers)
 	{
 		MSC_TRACE();
+
+		if (!iceServers.is_array())
+			MSC_THROW_TYPE_ERROR("iceServers must be an array");
 
 		auto configuration = this->pc->GetConfiguration();
 
 		configuration.servers.clear();
 
-		for (const auto& iceServerUri : iceServerUris)
+		// Each entry is a plain URI string or an RTCIceServer object:
+		// { urls: string | string[], username?: string, credential?: string }.
+		for (const auto& entry : iceServers)
 		{
 			webrtc::PeerConnectionInterface::IceServer iceServer;
 
-			iceServer.uri = iceServerUri.get<std::string>();
+			if (entry.is_string())
+			{
+				iceServer.uri = entry.get<std::string>();
+			}
+			else if (entry.is_object())
+			{
+				auto urlsIt = entry.find("urls");
+
+				// `url` is the legacy single-URI spelling of `urls`.
+				if (urlsIt == entry.end())
+					urlsIt = entry.find("url");
+
+				if (urlsIt == entry.end())
+					MSC_THROW_TYPE_ERROR("missing iceServer.urls");
+
+				if (urlsIt->is_string())
+				{
+					iceServer.urls.push_back(urlsIt->get<std::string>());
+				}
+				else if (urlsIt->is_array())
+				{
+					for (const auto& url : *urlsIt)
+					{
+						if (!url.is_string())
+							MSC_THROW_TYPE_ERROR("invalid iceServer.urls entry");
+
+						iceServer.urls.push_back(url.get<std::string>());
+					}
+				}
+				else
+				{
+					MSC_THROW_TYPE_ERROR("invalid iceServer.urls");
+				}
+
+				if (iceServer.urls.empty())
+					MSC_THROW_TYPE_ERROR("empty iceServer.urls");
+
+				auto usernameIt = entry.find("username");
+
+				if (usernameIt != entry.end() && !usernameIt->is_null())
+				{
+					if (!usernameIt->is_string())
+						MSC_THROW_TYPE_ERROR("invalid iceServer.username");
+
+					iceServer.username = usernameIt->get<std::string>();
+				}
+
+				auto credentialIt = entry.find("credential");
+
+				if (credentialIt != entry.end() && !credentialIt->is_null())
+				{
+					if (!credentialIt->is_string())
+						MSC_THROW_TYPE_ERROR("invalid iceServer.credential");
+
+					iceServer.password = credentialIt->get<std::string>();
+				}
+			}
+			else
+			{
+				MSC_THROW_TYPE_ERROR("invalid iceServer entry");
+			}
+
 			configuration.servers.push_back(iceServer);
 		}
 
