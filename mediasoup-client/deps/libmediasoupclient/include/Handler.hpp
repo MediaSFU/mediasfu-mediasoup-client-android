@@ -68,10 +68,10 @@ namespace mediasoupclient
 		std::unique_ptr<Sdp::RemoteSdp> remoteSdp{ nullptr };
 		// Got transport local and remote parameters.
 		bool transportReady{ false };
+		// Keep the PeerConnection's signaling thread alive while the transceiver proxies are destroyed.
+		std::unique_ptr<PeerConnection> pc{ nullptr };
 		// Map of RTCTransceivers indexed by MID.
 		std::unordered_map<std::string, rtc::scoped_refptr<webrtc::RtpTransceiverInterface>> mapMidTransceiver{};
-		// PeerConnection instance.
-		std::unique_ptr<PeerConnection> pc{ nullptr };
 		bool hasDataChannelMediaSection = false;
 		uint32_t nextSendSctpStreamId   = 0;
 		// Initial server side DTLS role. If not 'auto', it will force the opposite

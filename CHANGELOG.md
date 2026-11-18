@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.10] - 2026-11-17
+
+### Fixed
+
+- Release RTP transceivers before shutting down the WebRTC signaling thread to prevent native crashes during transport disposal ([#11](https://github.com/MediaSFU/mediasfu-mediasoup-client-android/issues/11)).
+- Compile the WebRTC stats patch with the bundled archive’s release settings in debug builds to prevent a separate teardown crash.
+
 ## [1.0.9] - 2026-11-17
 
 ### Fixed

@@ -78,7 +78,7 @@ rtc_include_legacy_audio_device=true
 <!-- MEDIASOUP_CLIENT_INSTALLATION:START -->
 ```groovy
 dependencies {
-    implementation 'com.mediasfu:mediasoup-client:1.0.9'
+    implementation 'com.mediasfu:mediasoup-client:1.0.10'
 }
 ```
 <!-- MEDIASOUP_CLIENT_INSTALLATION:END -->

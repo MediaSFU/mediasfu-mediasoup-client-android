@@ -74,6 +74,8 @@ if(ANDROID)
 		POSITION_INDEPENDENT_CODE ON
 	)
 	target_compile_definitions(webrtc_stats_collector_patch PRIVATE
+		# Match the bundled release WebRTC archive, including in Android debug builds.
+		NDEBUG
 		WEBRTC_ANDROID
 		WEBRTC_POSIX
 	)
