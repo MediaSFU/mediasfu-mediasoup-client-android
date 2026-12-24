@@ -66,6 +66,7 @@ void DataConsumerListenerJni::OnTransportClose(DataConsumer* dataConsumer)
 
 	JNIEnv* env = webrtc::AttachCurrentThreadIfNeeded();
 	Java_DataConsumerListener_OnTransportClose(env, j_listener_global_, j_data_consumer_);
+	ThrowIfListenerThrew(env);
 }
 
 static webrtc::ScopedJavaLocalRef<jstring> JNI_DataConsumer_GetId(JNIEnv* env, jlong j_consumer)
@@ -146,7 +147,15 @@ static void JNI_DataConsumer_Close(JNIEnv* env, jlong j_consumer)
 {
 	MSC_TRACE();
 
-	reinterpret_cast<OwnedDataConsumer*>(j_consumer)->consumer()->Close();
+	try
+	{
+		reinterpret_cast<OwnedDataConsumer*>(j_consumer)->consumer()->Close();
+	}
+	catch (const std::exception& e)
+	{
+		// It is closed either way.
+		MSC_ERROR("%s", e.what());
+	}
 }
 
 webrtc::ScopedJavaLocalRef<jobject> NativeToJavaDataConsumer(

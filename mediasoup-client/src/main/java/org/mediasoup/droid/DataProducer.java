@@ -1,6 +1,9 @@
 package org.mediasoup.droid;
 
+import androidx.annotation.Nullable;
+
 import org.webrtc.CalledByNative;
+import org.webrtc.CalledByNativeUnchecked;
 import org.webrtc.DataChannel;
 
 public class DataProducer {
@@ -38,11 +41,27 @@ public class DataProducer {
      *
      * @param dataProducer The producer instance executing this method.
      */
-    @CalledByNative("DataProducerListener")
+    @CalledByNativeUnchecked("DataProducerListener")
     void onTransportClose(DataProducer dataProducer);
   }
 
   private final long mNativeProducer;
+
+  // Set once produced or consumed. Closing and statistics go through the transport, which another
+  // thread may be disposing.
+  @Nullable volatile Transport mTransport;
+
+  private boolean enterTransport() {
+    Transport transport = mTransport;
+    // false: the transport is disposed, hence this object is closed and does not reach for it.
+    return transport != null && transport.enter();
+  }
+
+  private void leaveTransport(boolean entered) {
+    if (entered) {
+      mTransport.leave();
+    }
+  }
 
   @CalledByNative
   public DataProducer(long nativeProducer) {
@@ -116,7 +135,12 @@ public class DataProducer {
 
   /** Closes the data producer. No more data is transmitted. */
   public void close() {
-    nativeClose(mNativeProducer);
+    boolean entered = enterTransport();
+    try {
+      nativeClose(mNativeProducer);
+    } finally {
+      leaveTransport(entered);
+    }
   }
 
   /**

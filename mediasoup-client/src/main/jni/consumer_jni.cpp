@@ -21,7 +21,16 @@ void ConsumerListenerJni::OnTransportClose(Consumer* /* native_consumer */)
 	MSC_TRACE();
 
 	JNIEnv* env = webrtc::AttachCurrentThreadIfNeeded();
-	Java_Listener_onTransportClose(env, j_listener_global_, j_consumer_);
+	webrtc::ScopedJavaLocalRef<jobject> j_consumer;
+	{
+		const std::lock_guard<std::mutex> lock(mutex_);
+		j_consumer = webrtc::ScopedJavaLocalRef<jobject>(env, j_consumer_);
+	}
+	// Closed before the application got the object; it will find it closed.
+	if (j_consumer.is_null())
+		return;
+	Java_Listener_onTransportClose(env, j_listener_global_, j_consumer);
+	ThrowIfListenerThrew(env);
 }
 
 static webrtc::ScopedJavaLocalRef<jstring> JNI_Consumer_GetNativeId(JNIEnv* env, jlong j_consumer)
@@ -140,7 +149,15 @@ static void JNI_Consumer_Close(JNIEnv* env, jlong j_consumer)
 {
 	MSC_TRACE();
 
-	reinterpret_cast<OwnedConsumer*>(j_consumer)->consumer()->Close();
+	try
+	{
+		reinterpret_cast<OwnedConsumer*>(j_consumer)->consumer()->Close();
+	}
+	catch (const std::exception& e)
+	{
+		// It is closed either way.
+		MSC_ERROR("%s", e.what());
+	}
 }
 
 webrtc::ScopedJavaLocalRef<jobject> NativeToJavaConsumer(

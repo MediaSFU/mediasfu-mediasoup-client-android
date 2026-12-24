@@ -11,6 +11,7 @@
 #include <api/rtp_receiver_interface.h>    // webrtc::RtpReceiverInterface
 #include <api/rtp_sender_interface.h>      // webrtc::RtpSenderInterface
 #include <api/rtp_transceiver_interface.h> // webrtc::RtpTransceiverInterface
+#include <mutex>
 #include <string>
 #include <unordered_map>
 
@@ -72,6 +73,10 @@ namespace mediasoupclient
 		std::unique_ptr<PeerConnection> pc{ nullptr };
 		// Map of RTCTransceivers indexed by MID.
 		std::unordered_map<std::string, rtc::scoped_refptr<webrtc::RtpTransceiverInterface>> mapMidTransceiver{};
+		// Guards mapMidTransceiver only. Never held while calling into WebRTC or the application.
+		std::mutex mapMidTransceiverMutex;
+		// Throws if there is no transceiver with the given MID.
+		rtc::scoped_refptr<webrtc::RtpTransceiverInterface> GetTransceiver(const std::string& localId);
 		bool hasDataChannelMediaSection = false;
 		uint32_t nextSendSctpStreamId   = 0;
 		// Initial server side DTLS role. If not 'auto', it will force the opposite

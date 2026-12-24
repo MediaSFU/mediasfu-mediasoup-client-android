@@ -78,7 +78,7 @@ rtc_include_legacy_audio_device=true
 <!-- MEDIASOUP_CLIENT_INSTALLATION:START -->
 ```groovy
 dependencies {
-    implementation 'com.mediasfu:mediasoup-client:1.0.10'
+    implementation 'com.mediasfu:mediasoup-client:1.0.11'
 }
 ```
 <!-- MEDIASOUP_CLIENT_INSTALLATION:END -->
@@ -174,6 +174,18 @@ Consumer consumer = recvTransport.consume(
     consumerListener, consumerId, producerId, kind, rtpParameters, appData
 );
 ```
+
+### 5. Threads and Leaving
+
+- Transports, producers and consumers can be called from any thread. Calls that negotiate on the same
+  transport run one after the other; `close()` never waits for them.
+- `onConnect`, `onProduce`, `onProduceData` and `onTransportClose` run on the thread that made the
+  call. What they throw comes out of that call, for example out of `produce()`.
+- Do not call `produce()` or `consume()` on a transport from inside its own `onConnect`, and do not
+  answer `onConnect` from a thread that is itself waiting in one of these calls.
+- When leaving, call `transport.close()` and then `transport.dispose()` once. Both are safe while
+  another thread is still inside a call on the transport. `dispose()` alone closes it too, but does not
+  call `onTransportClose`.
 
 ---
 

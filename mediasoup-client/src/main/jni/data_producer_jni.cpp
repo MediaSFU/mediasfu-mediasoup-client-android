@@ -45,6 +45,7 @@ void DataProducerListenerJni::OnTransportClose(DataProducer* dataProducer)
 
 	JNIEnv* env = webrtc::AttachCurrentThreadIfNeeded();
 	Java_DataProducerListener_onTransportClose(env, j_listener_, j_data_producer_);
+	ThrowIfListenerThrew(env);
 }
 
 webrtc::ScopedJavaLocalRef<jstring> JNI_DataProducer_GetId(JNIEnv* env, jlong j_producer)
@@ -123,7 +124,15 @@ void JNI_DataProducer_Close(JNIEnv* env, jlong j_producer)
 {
 	MSC_TRACE();
 
-	reinterpret_cast<OwnedDataProducer*>(j_producer)->dataProducer()->Close();
+	try
+	{
+		reinterpret_cast<OwnedDataProducer*>(j_producer)->dataProducer()->Close();
+	}
+	catch (const std::exception& e)
+	{
+		// It is closed either way.
+		MSC_ERROR("%s", e.what());
+	}
 }
 
 void JNI_DataProducer_Send(

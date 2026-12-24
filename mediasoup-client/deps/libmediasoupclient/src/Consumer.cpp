@@ -102,10 +102,8 @@ namespace mediasoupclient
 	{
 		MSC_TRACE();
 
-		if (this->closed)
+		if (this->closed.exchange(true))
 			return;
-
-		this->closed = true;
 
 		this->privateListener->OnClose(this);
 	}
@@ -155,15 +153,14 @@ namespace mediasoupclient
 	/**
 	 * Transport was closed.
 	 */
-	void Consumer::TransportClosed()
+	void Consumer::TransportClosed(bool notify)
 	{
 		MSC_TRACE();
 
-		if (this->closed)
+		if (this->closed.exchange(true))
 			return;
 
-		this->closed = true;
-
-		this->listener->OnTransportClose(this);
+		if (notify)
+			this->listener->OnTransportClose(this);
 	}
 } // namespace mediasoupclient

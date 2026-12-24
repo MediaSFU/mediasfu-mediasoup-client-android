@@ -89,6 +89,19 @@ namespace mediasoupclient
 		  new Sdp::RemoteSdp(iceParameters, iceCandidates, dtlsParameters, sctpParameters));
 	};
 
+	rtc::scoped_refptr<webrtc::RtpTransceiverInterface> Handler::GetTransceiver(const std::string& localId)
+	{
+		MSC_TRACE();
+
+		const std::lock_guard<std::mutex> lock(this->mapMidTransceiverMutex);
+		auto it = this->mapMidTransceiver.find(localId);
+
+		if (it == this->mapMidTransceiver.end())
+			MSC_THROW_ERROR("associated RtpTransceiver not found");
+
+		return it->second;
+	}
+
 	void Handler::Close()
 	{
 		MSC_TRACE();
@@ -429,7 +442,10 @@ namespace mediasoupclient
 		this->pc->SetRemoteDescription(PeerConnection::SdpType::ANSWER, answer);
 
 		// Store in the map.
-		this->mapMidTransceiver[localId] = transceiver;
+		{
+			const std::lock_guard<std::mutex> lock(this->mapMidTransceiverMutex);
+			this->mapMidTransceiver[localId] = transceiver;
+		}
 
 		SendResult sendResult;
 
@@ -531,12 +547,7 @@ namespace mediasoupclient
 
 		MSC_DEBUG("[localId:%s]", localId.c_str());
 
-		auto locaIdIt = this->mapMidTransceiver.find(localId);
-
-		if (locaIdIt == this->mapMidTransceiver.end())
-			MSC_THROW_ERROR("associated RtpTransceiver not found");
-
-		auto transceiver = locaIdIt->second;
+		auto transceiver = this->GetTransceiver(localId);
 
 		transceiver->sender()->SetTrack(nullptr);
 		this->pc->RemoveTrack(transceiver->sender().get());
@@ -570,12 +581,7 @@ namespace mediasoupclient
 		  localId.c_str(),
 		  track == nullptr ? "nullptr" : track->id().c_str());
 
-		auto localIdIt = this->mapMidTransceiver.find(localId);
-
-		if (localIdIt == this->mapMidTransceiver.end())
-			MSC_THROW_ERROR("associated RtpTransceiver not found");
-
-		auto transceiver = localIdIt->second;
+		auto transceiver = this->GetTransceiver(localId);
 
 		transceiver->sender()->SetTrack(track);
 	}
@@ -586,12 +592,7 @@ namespace mediasoupclient
 
 		MSC_DEBUG("[localId:%s, spatialLayer:%" PRIu8 "]", localId.c_str(), spatialLayer);
 
-		auto localIdIt = this->mapMidTransceiver.find(localId);
-
-		if (localIdIt == this->mapMidTransceiver.end())
-			MSC_THROW_ERROR("associated RtpTransceiver not found");
-
-		auto transceiver = localIdIt->second;
+		auto transceiver = this->GetTransceiver(localId);
 		auto parameters   = transceiver->sender()->GetParameters();
 
 		bool hasLowEncoding{ false };
@@ -653,12 +654,7 @@ namespace mediasoupclient
 
 		MSC_DEBUG("[localId:%s]", localId.c_str());
 
-		auto localIdIt = this->mapMidTransceiver.find(localId);
-
-		if (localIdIt == this->mapMidTransceiver.end())
-			MSC_THROW_ERROR("associated RtpTransceiver not found");
-
-		auto transceiver = localIdIt->second;
+		auto transceiver = this->GetTransceiver(localId);
 		auto stats       = this->pc->GetStats(transceiver->sender());
 
 		return stats;
@@ -775,7 +771,10 @@ namespace mediasoupclient
 		auto transceiver = *transceiverIt;
 
 		// Store in the map.
-		this->mapMidTransceiver[localId] = transceiver;
+		{
+			const std::lock_guard<std::mutex> lock(this->mapMidTransceiverMutex);
+			this->mapMidTransceiver[localId] = transceiver;
+		}
 
 		RecvResult recvResult;
 
@@ -851,12 +850,7 @@ namespace mediasoupclient
 
 		MSC_DEBUG("[localId:%s]", localId.c_str());
 
-		auto localIdIt = this->mapMidTransceiver.find(localId);
-
-		if (localIdIt == this->mapMidTransceiver.end())
-			MSC_THROW_ERROR("associated RtpTransceiver not found");
-
-		auto transceiver = localIdIt->second;
+		auto transceiver = this->GetTransceiver(localId);
 
 		MSC_DEBUG("disabling mid:%s", transceiver->mid().value().c_str());
 
@@ -886,12 +880,7 @@ namespace mediasoupclient
 
 		MSC_DEBUG("[localId:%s]", localId.c_str());
 
-		auto localIdIt = this->mapMidTransceiver.find(localId);
-
-		if (localIdIt == this->mapMidTransceiver.end())
-			MSC_THROW_ERROR("associated RtpTransceiver not found");
-
-		auto transceiver = localIdIt->second;
+		auto transceiver = this->GetTransceiver(localId);
 
 		// May throw.
 		auto stats = this->pc->GetStats(transceiver->receiver());

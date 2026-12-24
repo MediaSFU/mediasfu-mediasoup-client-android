@@ -4,8 +4,31 @@
 #include "Logger.hpp"
 #include "MediaSoupClientErrors.hpp"
 #include "ortc.hpp"
+#include <chrono>
+#include <exception>
+#include <vector>
 
 using json = nlohmann::json;
+
+// How long a call waits for another one that is negotiating on the same
+// transport, for example while that one waits for the server in OnConnect().
+static constexpr std::chrono::seconds NegotiationTimeout{ 15 };
+
+// Runs the given notification and keeps what it threw, unless an earlier one
+// already threw: everybody hears that the transport is closed.
+template<typename Notification>
+static void notify(std::exception_ptr& failure, const Notification& notification)
+{
+	try
+	{
+		notification();
+	}
+	catch (...)
+	{
+		if (!failure)
+			failure = std::current_exception();
+	}
+}
 
 namespace mediasoupclient
 {
@@ -36,7 +59,7 @@ namespace mediasoupclient
 	{
 		MSC_TRACE();
 
-		return PeerConnection::iceConnectionState2String[this->connectionState];
+		return PeerConnection::iceConnectionState2String.at(this->connectionState);
 	}
 
 	json& Transport::GetAppData()
@@ -50,13 +73,111 @@ namespace mediasoupclient
 	{
 		MSC_TRACE();
 
-		if (this->closed)
-			return;
-
-		this->closed = true;
-
-		// Close the handler.
+		// Close the handler. A negotiation running in another thread fails with an
+		// exception in that thread.
 		this->handler->Close();
+	}
+
+	void Transport::Discard()
+	{
+		MSC_TRACE();
+
+		this->discarded = true;
+		this->Close();
+	}
+
+	void Transport::Negotiate(const std::function<void()>& negotiation)
+	{
+		MSC_TRACE();
+
+		{
+			std::unique_lock<std::mutex> lock(this->turnMutex);
+
+			if (this->turnTaken && this->turnThread == std::this_thread::get_id())
+				MSC_THROW_INVALID_STATE_ERROR("this transport cannot be used inside its own OnConnect()");
+
+			if (!this->turnFree.wait_for(lock, NegotiationTimeout, [this] { return !this->turnTaken; }))
+				MSC_THROW_INVALID_STATE_ERROR("another call on this transport has not finished");
+
+			this->turnTaken  = true;
+			this->turnThread = std::this_thread::get_id();
+		}
+
+		try
+		{
+			// It may have been closed while waiting.
+			if (this->closed)
+				MSC_THROW_INVALID_STATE_ERROR("Transport closed");
+
+			negotiation();
+		}
+		catch (...)
+		{
+			FinishTurn();
+
+			throw;
+		}
+
+		FinishTurn();
+	}
+
+	void Transport::RequestStop(const std::string& localId)
+	{
+		MSC_TRACE();
+
+		{
+			const std::lock_guard<std::mutex> lock(this->turnMutex);
+
+			this->pendingStops.push_back(localId);
+
+			// The thread that negotiates now does it before it leaves.
+			if (this->turnTaken)
+				return;
+
+			this->turnTaken  = true;
+			this->turnThread = std::this_thread::get_id();
+		}
+
+		FinishTurn();
+	}
+
+	void Transport::FinishTurn()
+	{
+		MSC_TRACE();
+
+		for (;;)
+		{
+			std::string localId;
+
+			{
+				const std::lock_guard<std::mutex> lock(this->turnMutex);
+
+				if (this->closed)
+					this->pendingStops.clear();
+
+				if (this->pendingStops.empty())
+				{
+					this->turnTaken  = false;
+					this->turnThread = std::thread::id();
+					this->turnFree.notify_one();
+
+					return;
+				}
+
+				localId = this->pendingStops.front();
+				this->pendingStops.pop_front();
+			}
+
+			try
+			{
+				Stop(localId);
+			}
+			catch (const std::exception& error)
+			{
+				// The producer or consumer is closed for the application either way.
+				MSC_WARN("failed to stop [localId:%s]: %s", localId.c_str(), error.what());
+			}
+		}
 	}
 
 	json Transport::GetStats() const
@@ -76,7 +197,7 @@ namespace mediasoupclient
 		if (this->closed)
 			MSC_THROW_INVALID_STATE_ERROR("Transport closed");
 		else
-			return this->handler->RestartIce(iceParameters);
+			Negotiate([&] { this->handler->RestartIce(iceParameters); });
 	}
 
 	void Transport::UpdateIceServers(const json& iceServers)
@@ -86,7 +207,7 @@ namespace mediasoupclient
 		if (this->closed)
 			MSC_THROW_INVALID_STATE_ERROR("Transport closed");
 		else
-			return this->handler->UpdateIceServers(iceServers);
+			Negotiate([&] { this->handler->UpdateIceServers(iceServers); });
 	}
 
 	void Transport::SetHandler(Handler* handler)
@@ -115,7 +236,7 @@ namespace mediasoupclient
 		this->connectionState = connectionState;
 
 		return this->listener->OnConnectionStateChange(
-		  this, PeerConnection::iceConnectionState2String[connectionState]);
+		  this, PeerConnection::iceConnectionState2String.at(connectionState));
 	}
 
 	/* SendTransport */
@@ -217,7 +338,11 @@ namespace mediasoupclient
 		}
 
 		// May throw.
-		auto sendResult = this->sendHandler->Send(track, &normalizedEncodings, codecOptions, codec);
+		SendHandler::SendResult sendResult;
+
+		Negotiate(
+		  [&]
+		  { sendResult = this->sendHandler->Send(track, &normalizedEncodings, codecOptions, codec); });
 
 		try
 		{
@@ -230,10 +355,16 @@ namespace mediasoupclient
 		}
 		catch (MediaSoupClientError& error)
 		{
-			this->sendHandler->StopSending(sendResult.localId);
+			RequestStop(sendResult.localId);
 
 			throw;
 		}
+
+		const std::lock_guard<std::mutex> lock(this->mapsMutex);
+
+		// Closed while the server was answering: Close() has not seen this producer.
+		if (this->closed)
+			MSC_THROW_INVALID_STATE_ERROR("SendTransport closed");
 
 		auto* producer = new Producer(
 		  this,
@@ -282,7 +413,9 @@ namespace mediasoupclient
 		}
 
 		// This may throw.
-		auto sendResult = this->sendHandler->SendDataChannel(label, dataChannelInit);
+		SendHandler::DataChannel sendResult;
+
+		Negotiate([&] { sendResult = this->sendHandler->SendDataChannel(label, dataChannelInit); });
 
 		auto dataChannelId =
 		  this->listener->OnProduceData(this, sendResult.sctpStreamParameters, label, protocol, appData);
@@ -295,6 +428,8 @@ namespace mediasoupclient
 		  sendResult.sctpStreamParameters,
 		  appData);
 
+		const std::lock_guard<std::mutex> lock(this->mapsMutex);
+
 		this->dataProducers[dataProducer->GetId()] = dataProducer;
 
 		return dataProducer;
@@ -304,44 +439,65 @@ namespace mediasoupclient
 	{
 		MSC_TRACE();
 
-		if (this->closed)
-			return;
+		std::vector<Producer*> openProducers;
+		std::vector<DataProducer*> openDataProducers;
+
+		{
+			const std::lock_guard<std::mutex> lock(this->mapsMutex);
+
+			if (this->closed.exchange(true))
+				return;
+
+			for (auto& kv : this->producers)
+				openProducers.push_back(kv.second);
+
+			for (auto& kv : this->dataProducers)
+				openDataProducers.push_back(kv.second);
+		}
 
 		Transport::Close();
 
-		// Close all Producers.
-		for (auto& kv : this->producers)
-		{
-			auto* producer = kv.second;
+		std::exception_ptr failure;
 
-			producer->TransportClosed();
-		}
+		for (auto* producer : openProducers)
+			notify(failure, [this, producer] { producer->TransportClosed(!this->discarded); });
 
-		// Close all Data Producers.
-		for (auto& kv : this->dataProducers)
-		{
-			auto* dataProducer = kv.second;
+		for (auto* dataProducer : openDataProducers)
+			notify(failure, [this, dataProducer] { dataProducer->TransportClosed(!this->discarded); });
 
-			dataProducer->TransportClosed();
-		}
+		if (failure)
+			std::rethrow_exception(failure);
+	}
+
+	void SendTransport::Stop(const std::string& localId)
+	{
+		MSC_TRACE();
+
+		// May throw.
+		this->sendHandler->StopSending(localId);
 	}
 
 	void SendTransport::OnClose(Producer* producer)
 	{
 		MSC_TRACE();
 
-		this->producers.erase(producer->GetId());
+		{
+			const std::lock_guard<std::mutex> lock(this->mapsMutex);
+
+			this->producers.erase(producer->GetId());
+		}
 
 		if (this->closed)
 			return;
 
-		// May throw.
-		this->sendHandler->StopSending(producer->GetLocalId());
+		RequestStop(producer->GetLocalId());
 	}
 
 	void SendTransport::OnClose(DataProducer* dataProducer)
 	{
 		MSC_TRACE();
+
+		const std::lock_guard<std::mutex> lock(this->mapsMutex);
 
 		this->dataProducers.erase(dataProducer->GetId());
 	}
@@ -427,8 +583,42 @@ namespace mediasoupclient
 		else if (!ortc::canReceive(*rtpParameters, *this->extendedRtpCapabilities))
 			MSC_THROW_UNSUPPORTED_ERROR("cannot consume this Producer");
 
-		// May throw.
-		auto recvResult = this->recvHandler->Receive(id, kind, rtpParameters);
+		RecvHandler::RecvResult recvResult;
+
+		Negotiate(
+		  [&]
+		  {
+			  // May throw.
+			  recvResult = this->recvHandler->Receive(id, kind, rtpParameters);
+
+			  // If this is the first video Consumer and the Consumer for RTP probation
+			  // has not yet been created, create it now.
+			  if (!this->probatorConsumerCreated && kind == "video")
+			  {
+				  try
+				  {
+					  auto probatorRtpParameters = ortc::generateProbatorRtpParameters(*rtpParameters);
+					  std::string probatorId{ "probator" };
+
+					  // May throw.
+					  auto result = this->recvHandler->Receive(probatorId, kind, &probatorRtpParameters);
+
+					  MSC_DEBUG("Consumer for RTP probation created");
+
+					  this->probatorConsumerCreated = true;
+				  }
+				  catch (std::runtime_error& error)
+				  {
+					  MSC_ERROR("failed to create Consumer for RTP probation: %s", error.what());
+				  }
+			  }
+		  });
+
+		const std::lock_guard<std::mutex> lock(this->mapsMutex);
+
+		// Closed in the meantime: Close() has not seen this consumer.
+		if (this->closed)
+			MSC_THROW_INVALID_STATE_ERROR("RecvTransport closed");
 
 		auto* consumer = new Consumer(
 		  this,
@@ -442,29 +632,6 @@ namespace mediasoupclient
 		  appData);
 
 		this->consumers[consumer->GetId()] = consumer;
-
-		// If this is the first video Consumer and the Consumer for RTP probation
-		// has not yet been created, create it now.
-		if (!this->probatorConsumerCreated && kind == "video")
-		{
-			try
-			{
-				auto probatorRtpParameters =
-				  ortc::generateProbatorRtpParameters(consumer->GetRtpParameters());
-				std::string probatorId{ "probator" };
-
-				// May throw.
-				auto result = this->recvHandler->Receive(probatorId, kind, &probatorRtpParameters);
-
-				MSC_DEBUG("Consumer for RTP probation created");
-
-				this->probatorConsumerCreated = true;
-			}
-			catch (std::runtime_error& error)
-			{
-				MSC_ERROR("failed to create Consumer for RTP probation: %s", error.what());
-			}
-		}
 
 		return consumer;
 	}
@@ -497,10 +664,14 @@ namespace mediasoupclient
 			MSC_THROW_TYPE_ERROR("Cannot use DataChannels with this transport. SctpParameters are not set.");
 
 		// This may throw.
-		auto recvResult = this->recvHandler->ReceiveDataChannel(label, dataChannelInit);
+		RecvHandler::DataChannel recvResult;
+
+		Negotiate([&] { recvResult = this->recvHandler->ReceiveDataChannel(label, dataChannelInit); });
 
 		auto dataConsumer = new DataConsumer(
 		  listener, this, id, producerId, recvResult.dataChannel, recvResult.sctpStreamParameters, appData);
+
+		const std::lock_guard<std::mutex> lock(this->mapsMutex);
 
 		this->dataConsumers[dataConsumer->GetId()] = dataConsumer;
 
@@ -511,44 +682,65 @@ namespace mediasoupclient
 	{
 		MSC_TRACE();
 
-		if (this->closed)
-			return;
+		std::vector<Consumer*> openConsumers;
+		std::vector<DataConsumer*> openDataConsumers;
+
+		{
+			const std::lock_guard<std::mutex> lock(this->mapsMutex);
+
+			if (this->closed.exchange(true))
+				return;
+
+			for (auto& kv : this->consumers)
+				openConsumers.push_back(kv.second);
+
+			for (auto& kv : this->dataConsumers)
+				openDataConsumers.push_back(kv.second);
+		}
 
 		Transport::Close();
 
-		// Close all Consumers.
-		for (auto& kv : this->consumers)
-		{
-			auto* consumer = kv.second;
+		std::exception_ptr failure;
 
-			consumer->TransportClosed();
-		}
+		for (auto* consumer : openConsumers)
+			notify(failure, [this, consumer] { consumer->TransportClosed(!this->discarded); });
 
-		// Close all DataConsumers.
-		for (auto& kv : this->dataConsumers)
-		{
-			auto* dataConsumer = kv.second;
+		for (auto* dataConsumer : openDataConsumers)
+			notify(failure, [this, dataConsumer] { dataConsumer->TransportClosed(!this->discarded); });
 
-			dataConsumer->TransportClosed();
-		}
+		if (failure)
+			std::rethrow_exception(failure);
+	}
+
+	void RecvTransport::Stop(const std::string& localId)
+	{
+		MSC_TRACE();
+
+		// May throw.
+		this->recvHandler->StopReceiving(localId);
 	}
 
 	void RecvTransport::OnClose(Consumer* consumer)
 	{
 		MSC_TRACE();
 
-		this->consumers.erase(consumer->GetId());
+		{
+			const std::lock_guard<std::mutex> lock(this->mapsMutex);
+
+			this->consumers.erase(consumer->GetId());
+		}
 
 		if (this->closed)
 			return;
 
-		// May throw.
-		this->recvHandler->StopReceiving(consumer->GetLocalId());
+		RequestStop(consumer->GetLocalId());
 	}
 
 	void RecvTransport::OnClose(DataConsumer* dataConsumer)
 	{
 		MSC_TRACE();
+
+		const std::lock_guard<std::mutex> lock(this->mapsMutex);
 
 		this->dataConsumers.erase(dataConsumer->GetId());
 	}

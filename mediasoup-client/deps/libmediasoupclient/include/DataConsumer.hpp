@@ -1,6 +1,7 @@
 #ifndef MSC_DATACONSUMER_HPP
 #define MSC_DATACONSUMER_HPP
 
+#include <atomic>
 #include "WebRtcCompat.hpp"
 #include <json.hpp>
 #include <api/data_channel_interface.h>
@@ -57,7 +58,7 @@ namespace mediasoupclient
 		void Close();
 
 	private:
-		void TransportClosed();
+		void TransportClosed(bool notify);
 
 		// RecvTransport will create instances and call private member TransporClosed.
 		friend RecvTransport;
@@ -68,7 +69,7 @@ namespace mediasoupclient
 		std::string id;
 		std::string dataProducerId;
 		rtc::scoped_refptr<webrtc::DataChannelInterface> dataChannel;
-		bool closed{ false };
+		std::atomic<bool> closed{ false };
 		nlohmann::json sctpParameters;
 		nlohmann::json appData;
 

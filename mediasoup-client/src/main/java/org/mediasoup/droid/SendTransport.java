@@ -1,6 +1,7 @@
 package org.mediasoup.droid;
 
 import org.webrtc.CalledByNative;
+import org.webrtc.CalledByNativeUnchecked;
 import org.webrtc.MediaStreamTrack;
 import org.webrtc.RTCUtils;
 import org.webrtc.RtpParameters;
@@ -22,7 +23,7 @@ public class SendTransport extends Transport {
      * @param appData Custom application data as given in the transport.produce() method.
      * @return std::future<std::string> ID of the producer created in server side mediasoup
      */
-    @CalledByNative("Listener")
+    @CalledByNativeUnchecked("Listener")
     String onProduce(Transport transport, String kind, String rtpParameters, String appData);
 
     /**
@@ -37,7 +38,7 @@ public class SendTransport extends Transport {
      * @param appData Custom application data as given in the transport.produceData() method.
      * @return std::future<std::string> ID of the data producer created in server side mediasoup
      */
-    @CalledByNative("Listener")
+    @CalledByNativeUnchecked("Listener")
     String onProduceData(
         Transport transport,
         String sctpStreamParameters,
@@ -46,24 +47,17 @@ public class SendTransport extends Transport {
         String appData);
   }
 
-  private long mNativeTransport;
+  private volatile long mNativeTransport;
 
   @CalledByNative
   public SendTransport(long nativeTransport) {
     mNativeTransport = nativeTransport;
   }
 
-  /** dispose */
-  public void dispose() {
-    checkTransportExists();
+  @Override
+  void freeNativeTransport() {
     nativeFreeTransport(mNativeTransport);
     mNativeTransport = 0;
-  }
-
-  private void checkTransportExists() {
-    if (mNativeTransport == 0) {
-      throw new IllegalStateException("SendTransport has been disposed.");
-    }
   }
 
   @Override
@@ -112,15 +106,22 @@ public class SendTransport extends Transport {
       String codec,
       String appData)
       throws MediasoupException {
-    checkTransportExists();
     long nativeTrack = RTCUtils.getNativeMediaStreamTrack(track);
     RtpParameters.Encoding[] pEncodings = null;
     if (encodings != null && !encodings.isEmpty()) {
       pEncodings = new RtpParameters.Encoding[encodings.size()];
       encodings.toArray(pEncodings);
     }
-    return nativeProduce(
-        mNativeTransport, listener, nativeTrack, pEncodings, codecOptions, codec, appData);
+    enterOrThrow();
+    try {
+      Producer producer =
+          nativeProduce(
+              mNativeTransport, listener, nativeTrack, pEncodings, codecOptions, codec, appData);
+      producer.mTransport = this;
+      return producer;
+    } finally {
+      leave();
+    }
   }
 
   /**
@@ -130,7 +131,7 @@ public class SendTransport extends Transport {
    * @return {@link DataProducer}
    */
   public DataProducer produceData(DataProducer.Listener listener) {
-    return nativeProduceData(mNativeTransport, listener, null, null, true, 0, 0, null);
+    return produceData(listener, null, null, true, 0, 0, null);
   }
 
   /**
@@ -156,15 +157,23 @@ public class SendTransport extends Transport {
       int maxRetransmits,
       int maxPacketLifeTime,
       String appData) {
-    return nativeProduceData(
-        mNativeTransport,
-        listener,
-        label,
-        protocol,
-        ordered,
-        maxRetransmits,
-        maxPacketLifeTime,
-        appData);
+    enterOrThrow();
+    try {
+      DataProducer producer =
+          nativeProduceData(
+              mNativeTransport,
+              listener,
+              label,
+              protocol,
+              ordered,
+              maxRetransmits,
+              maxPacketLifeTime,
+              appData);
+      producer.mTransport = this;
+      return producer;
+    } finally {
+      leave();
+    }
   }
 
   private static native long nativeGetNativeTransport(long transport);

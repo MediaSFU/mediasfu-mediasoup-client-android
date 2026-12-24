@@ -63,7 +63,7 @@ inline MediaSoupClientInvalidStateError::MediaSoupClientInvalidStateError(const 
 	{ \
 		MSC_ERROR("throwing MediaSoupClientError: " desc, ##__VA_ARGS__); \
 		\
-		static char buffer[2000]; \
+		char buffer[2000]; \
 		\
 		std::snprintf(buffer, 2000, desc, ##__VA_ARGS__); \
 		throw MediaSoupClientError(buffer); \
@@ -74,7 +74,7 @@ inline MediaSoupClientInvalidStateError::MediaSoupClientInvalidStateError(const 
 	{ \
 		MSC_ERROR("throwing MediaSoupClientTypeError: " desc, ##__VA_ARGS__); \
 		\
-		static char buffer[2000]; \
+		char buffer[2000]; \
 		\
 		std::snprintf(buffer, 2000, desc, ##__VA_ARGS__); \
 		throw MediaSoupClientTypeError(buffer); \
@@ -85,7 +85,7 @@ inline MediaSoupClientInvalidStateError::MediaSoupClientInvalidStateError(const 
 	{ \
 		MSC_ERROR("throwing MediaSoupClientUnsupportedError: " desc, ##__VA_ARGS__); \
 		\
-		static char buffer[2000]; \
+		char buffer[2000]; \
 		\
 		std::snprintf(buffer, 2000, desc, ##__VA_ARGS__); \
 		throw MediaSoupClientUnsupportedError(buffer); \
@@ -96,7 +96,7 @@ inline MediaSoupClientInvalidStateError::MediaSoupClientInvalidStateError(const 
 	{ \
 		MSC_ERROR("throwing MediaSoupClientInvalidStateError: " desc, ##__VA_ARGS__); \
 		\
-		static char buffer[2000]; \
+		char buffer[2000]; \
 		\
 		std::snprintf(buffer, 2000, desc, ##__VA_ARGS__); \
 		throw MediaSoupClientInvalidStateError(buffer); \

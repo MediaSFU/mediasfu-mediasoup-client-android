@@ -20,7 +20,16 @@ void ProducerListenerJni::OnTransportClose(Producer* producer)
 	MSC_TRACE();
 
 	JNIEnv* env = webrtc::AttachCurrentThreadIfNeeded();
-	Java_Listener_onTransportClose(env, j_listener_, j_producer_);
+	webrtc::ScopedJavaLocalRef<jobject> j_producer;
+	{
+		const std::lock_guard<std::mutex> lock(mutex_);
+		j_producer = webrtc::ScopedJavaLocalRef<jobject>(env, j_producer_);
+	}
+	// Closed before the application got the object; it will find it closed.
+	if (j_producer.is_null())
+		return;
+	Java_Listener_onTransportClose(env, j_listener_, j_producer);
+	ThrowIfListenerThrew(env);
 }
 
 static webrtc::ScopedJavaLocalRef<jstring> JNI_Producer_GetId(JNIEnv* env, jlong j_producer)
@@ -162,7 +171,15 @@ static void JNI_Producer_Close(JNIEnv* env, jlong j_producer)
 {
 	MSC_TRACE();
 
-	reinterpret_cast<OwnedProducer*>(j_producer)->producer()->Close();
+	try
+	{
+		reinterpret_cast<OwnedProducer*>(j_producer)->producer()->Close();
+	}
+	catch (const std::exception& e)
+	{
+		// It is closed either way.
+		MSC_ERROR("%s", e.what());
+	}
 }
 
 webrtc::ScopedJavaLocalRef<jobject> NativeToJavaProducer(

@@ -1,6 +1,7 @@
 #ifndef MSC_PRODUCER_HPP
 #define MSC_PRODUCER_HPP
 
+#include <atomic>
 #include <json.hpp>
 #include <api/media_stream_interface.h> // webrtc::MediaStreamTrackInterface
 #include <api/rtp_sender_interface.h>   // webrtc::RtpSenderInterface
@@ -62,7 +63,7 @@ namespace mediasoupclient
 		void SetMaxSpatialLayer(uint8_t spatialLayer);
 
 	private:
-		void TransportClosed();
+		void TransportClosed(bool notify);
 
 		/* SendTransport will create instances and call private member TransportClosed */
 		friend SendTransport;
@@ -77,7 +78,7 @@ namespace mediasoupclient
 		// localId.
 		std::string localId;
 		// Closed flag.
-		bool closed{ false };
+		std::atomic<bool> closed{ false };
 		// Associated RTCRtpSender.
 		webrtc::RtpSenderInterface* rtpSender{ nullptr };
 		// Local track.

@@ -265,7 +265,7 @@ static void Java_DataConsumerListener_OnTransportClose(JNIEnv* env, const
   CHECK_CLAZZ(env, obj.obj(),
       org_mediasoup_droid_DataConsumer_00024DataConsumerListener_clazz(env));
 
-  jni_generator::JniJavaCallContextChecked call_context;
+  jni_generator::JniJavaCallContextUnchecked call_context;
   call_context.Init<
       base::android::MethodID::TYPE_INSTANCE>(
           env,
@@ -275,7 +275,7 @@ static void Java_DataConsumerListener_OnTransportClose(JNIEnv* env, const
           &g_org_mediasoup_droid_DataConsumer_00024DataConsumerListener_OnTransportClose);
 
      env->CallVoidMethod(obj.obj(),
-          call_context.base.method_id, dataConsumer.obj());
+          call_context.method_id, dataConsumer.obj());
 }
 
 static std::atomic<jmethodID> g_org_mediasoup_droid_DataConsumer_generateBuffer(nullptr);

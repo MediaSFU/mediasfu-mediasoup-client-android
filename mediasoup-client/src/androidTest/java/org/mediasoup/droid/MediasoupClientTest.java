@@ -293,7 +293,7 @@ public class MediasoupClientTest extends BaseTest {
     // "transport.produceData() succeeds
     {
       String appData = "{\"tdr\":\"TDR\"}";
-      dataProducer = sendTransport.produceData(producerListener, "", "", true, 0, 0, appData);
+      dataProducer = sendTransport.produceData(producerListener, "", "", true, -1, 0, appData);
 
       // connect has already been called for Producer
       assertEquals(

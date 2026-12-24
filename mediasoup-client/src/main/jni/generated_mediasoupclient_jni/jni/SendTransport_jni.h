@@ -135,7 +135,7 @@ static base::android::ScopedJavaLocalRef<jstring> Java_Listener_onProduce(JNIEnv
   CHECK_CLAZZ(env, obj.obj(),
       org_mediasoup_droid_SendTransport_00024Listener_clazz(env), NULL);
 
-  jni_generator::JniJavaCallContextChecked call_context;
+  jni_generator::JniJavaCallContextUnchecked call_context;
   call_context.Init<
       base::android::MethodID::TYPE_INSTANCE>(
           env,
@@ -146,7 +146,7 @@ static base::android::ScopedJavaLocalRef<jstring> Java_Listener_onProduce(JNIEnv
 
   jstring ret =
       static_cast<jstring>(env->CallObjectMethod(obj.obj(),
-          call_context.base.method_id, transport.obj(), kind.obj(), rtpParameters.obj(),
+          call_context.method_id, transport.obj(), kind.obj(), rtpParameters.obj(),
               appData.obj()));
   return base::android::ScopedJavaLocalRef<jstring>(env, ret);
 }
@@ -163,7 +163,7 @@ static base::android::ScopedJavaLocalRef<jstring> Java_Listener_onProduceData(JN
   CHECK_CLAZZ(env, obj.obj(),
       org_mediasoup_droid_SendTransport_00024Listener_clazz(env), NULL);
 
-  jni_generator::JniJavaCallContextChecked call_context;
+  jni_generator::JniJavaCallContextUnchecked call_context;
   call_context.Init<
       base::android::MethodID::TYPE_INSTANCE>(
           env,
@@ -174,7 +174,7 @@ static base::android::ScopedJavaLocalRef<jstring> Java_Listener_onProduceData(JN
 
   jstring ret =
       static_cast<jstring>(env->CallObjectMethod(obj.obj(),
-          call_context.base.method_id, transport.obj(), sctpStreamParameters.obj(), label.obj(),
+          call_context.method_id, transport.obj(), sctpStreamParameters.obj(), label.obj(),
               protocol.obj(), appData.obj()));
   return base::android::ScopedJavaLocalRef<jstring>(env, ret);
 }

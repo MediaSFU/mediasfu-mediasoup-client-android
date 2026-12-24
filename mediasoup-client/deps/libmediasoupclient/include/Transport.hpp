@@ -12,10 +12,16 @@
 #include <api/peer_connection_interface.h> // webrtc::PeerConnectionInterface
 #include <api/rtp_parameters.h>            // webrtc::RtpEncodingParameters
 
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory> // unique_ptr
+#include <mutex>
 #include <string>
+#include <thread>
 
 namespace mediasoupclient
 {
@@ -48,6 +54,9 @@ namespace mediasoupclient
 		const std::string& GetConnectionState() const;
 		nlohmann::json& GetAppData();
 		virtual void Close();
+		// Closes without telling the listeners of producers and consumers. For when the
+		// application throws the transport away without having closed it.
+		void Discard();
 		nlohmann::json GetStats() const;
 		void RestartIce(const nlohmann::json& iceParameters);
 		void UpdateIceServers(const nlohmann::json& iceServers);
@@ -55,15 +64,41 @@ namespace mediasoupclient
 	protected:
 		void SetHandler(Handler* handler);
 
+		/*
+		 * SDP negotiations of one transport run one at a time, whichever threads
+		 * the application calls from.
+		 *
+		 * Negotiate() waits for its turn. RequestStop() never waits: when a
+		 * negotiation is running, the thread running it also stops the given
+		 * sender/receiver before it leaves.
+		 */
+		void Negotiate(const std::function<void()>& negotiation);
+		void RequestStop(const std::string& localId);
+		// Stops sending/receiving the given media. May throw.
+		virtual void Stop(const std::string& localId) = 0;
+
 		/* Pure virtual methods inherited from Handler::PrivateListener */
 	public:
 		void OnConnect(nlohmann::json& dtlsParameters) override;
 		void OnConnectionStateChange(
 		  webrtc::PeerConnectionInterface::IceConnectionState connectionState) override;
 
+	private:
+		void FinishTurn();
+
+		std::mutex turnMutex;
+		std::condition_variable turnFree;
+		bool turnTaken{ false };
+		std::thread::id turnThread;
+		std::deque<std::string> pendingStops;
+
 	protected:
+		// Guards the maps of producers and consumers in the child classes. Never
+		// held while calling into WebRTC or the application.
+		std::mutex mapsMutex;
 		// Closed flag.
-		bool closed{ false };
+		std::atomic<bool> closed{ false };
+		std::atomic<bool> discarded{ false };
 		// Extended RTP capabilities.
 		const nlohmann::json* extendedRtpCapabilities{ nullptr };
 		// SCTP max message size if enabled, null otherwise.
@@ -79,7 +114,7 @@ namespace mediasoupclient
 		// Id.
 		std::string id;
 		// Transport (IceConneciton) connection state.
-		webrtc::PeerConnectionInterface::IceConnectionState connectionState{
+		std::atomic<webrtc::PeerConnectionInterface::IceConnectionState> connectionState{
 			webrtc::PeerConnectionInterface::IceConnectionState::kIceConnectionNew
 		};
 		// Handler.
@@ -149,6 +184,9 @@ namespace mediasoupclient
 	public:
 		void Close() override;
 
+	protected:
+		void Stop(const std::string& localId) override;
+
 		/* Virtual methods inherited from Producer::PrivateListener. */
 	public:
 		void OnClose(Producer* producer) override;
@@ -216,6 +254,9 @@ namespace mediasoupclient
 		/* Virtual methods inherited from Transport. */
 	public:
 		void Close() override;
+
+	protected:
+		void Stop(const std::string& localId) override;
 
 		/* Virtual methods inherited from Consumer::PrivateListener. */
 	public:

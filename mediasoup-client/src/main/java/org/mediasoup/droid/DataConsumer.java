@@ -1,6 +1,9 @@
 package org.mediasoup.droid;
 
+import androidx.annotation.Nullable;
+
 import org.webrtc.CalledByNative;
+import org.webrtc.CalledByNativeUnchecked;
 import org.webrtc.DataChannel;
 
 import java.nio.ByteBuffer;
@@ -56,7 +59,7 @@ public class DataConsumer {
      *
      * @param dataConsumer The data consumer instance executing this method.
      */
-    @CalledByNative("DataConsumerListener")
+    @CalledByNativeUnchecked("DataConsumerListener")
     void OnTransportClose(DataConsumer dataConsumer);
   }
 
@@ -66,6 +69,22 @@ public class DataConsumer {
   }
 
   private final long mNativeConsumer;
+
+  // Set once produced or consumed. Closing and statistics go through the transport, which another
+  // thread may be disposing.
+  @Nullable volatile Transport mTransport;
+
+  private boolean enterTransport() {
+    Transport transport = mTransport;
+    // false: the transport is disposed, hence this object is closed and does not reach for it.
+    return transport != null && transport.enter();
+  }
+
+  private void leaveTransport(boolean entered) {
+    if (entered) {
+      mTransport.leave();
+    }
+  }
 
   @CalledByNative
   public DataConsumer(long nativeConsumer) {
@@ -138,7 +157,12 @@ public class DataConsumer {
 
   /** Closes the dataConsumer. */
   public void close() {
-    nativeClose(mNativeConsumer);
+    boolean entered = enterTransport();
+    try {
+      nativeClose(mNativeConsumer);
+    } finally {
+      leaveTransport(entered);
+    }
   }
 
   private static native String nativeGetId(long consumer);

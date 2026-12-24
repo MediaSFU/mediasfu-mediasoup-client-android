@@ -1,6 +1,7 @@
 #ifndef MSC_DATAPRODUCER_HPP
 #define MSC_DATAPRODUCER_HPP
 
+#include <atomic>
 #include "Handler.hpp"
 #include "WebRtcCompat.hpp"
 #include <json.hpp>
@@ -37,10 +38,10 @@ namespace mediasoupclient
 		Listener* listener;
 		std::string id;
 		rtc::scoped_refptr<webrtc::DataChannelInterface> dataChannel;
-		bool closed{ false };
+		std::atomic<bool> closed{ false };
 		nlohmann::json sctpStreamParameters;
 		nlohmann::json appData;
-		void TransportClosed();
+		void TransportClosed(bool notify);
 
 		friend SendTransport;
 

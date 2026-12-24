@@ -26,6 +26,7 @@ std::future<void> SendTransportListenerJni::OnConnect(Transport* /*transport*/, 
 	JNIEnv* env = webrtc::AttachCurrentThreadIfNeeded();
 	Java_Listener_onConnect(
 	  env, j_listener_, j_transport_, NativeToJavaString(env, dtlsParameters.dump()));
+	ThrowIfListenerThrew(env);
 	std::promise<void> promise;
 	promise.set_value();
 	return promise.get_future();
@@ -50,6 +51,9 @@ std::future<std::string> SendTransportListenerJni::OnProduce(
 	  NativeToJavaString(env, kind),
 	  NativeToJavaString(env, rtpParameters.dump()),
 	  NativeToJavaString(env, appData.dump()));
+	ThrowIfListenerThrew(env);
+	if (result.is_null())
+		MSC_THROW_TYPE_ERROR("the listener returned no id");
 	std::promise<std::string> promise;
 	promise.set_value(JavaToNativeString(env, result));
 	return promise.get_future();
@@ -71,6 +75,9 @@ std::future<std::string> SendTransportListenerJni::OnProduceData(
 	  NativeToJavaString(env, label),
 	  NativeToJavaString(env, protocol),
 	  NativeToJavaString(env, appData.dump()));
+	ThrowIfListenerThrew(env);
+	if (result.is_null())
+		MSC_THROW_TYPE_ERROR("the listener returned no id");
 	std::promise<std::string> promise;
 	promise.set_value(JavaToNativeString(env, result));
 	return promise.get_future();
@@ -87,6 +94,7 @@ std::future<void> RecvTransportListenerJni::OnConnect(Transport* /*transport*/, 
 	JNIEnv* env = webrtc::AttachCurrentThreadIfNeeded();
 	Java_Listener_onConnect(
 	  env, j_listener_, j_transport_, NativeToJavaString(env, dtlsParameters.dump()));
+	ThrowIfListenerThrew(env);
 
 	std::promise<void> promise;
 	promise.set_value();
@@ -207,7 +215,30 @@ static void JNI_Transport_Close(JNIEnv* env, const JavaParamRef<jobject>& j_tran
 {
 	MSC_TRACE();
 
-	ExtractNativeTransport(env, j_transport)->Close();
+	try
+	{
+		ExtractNativeTransport(env, j_transport)->Close();
+	}
+	catch (const std::exception& e)
+	{
+		// The transport is closed either way.
+		if (!RethrowListenerException(env, e))
+			MSC_ERROR("%s", e.what());
+	}
+}
+
+static void JNI_Transport_Discard(JNIEnv* env, const JavaParamRef<jobject>& j_transport)
+{
+	MSC_TRACE();
+
+	try
+	{
+		ExtractNativeTransport(env, j_transport)->Discard();
+	}
+	catch (const std::exception& e)
+	{
+		MSC_ERROR("%s", e.what());
+	}
 }
 
 static jlong JNI_SendTransport_GetNativeTransport(JNIEnv* env, jlong j_transport)

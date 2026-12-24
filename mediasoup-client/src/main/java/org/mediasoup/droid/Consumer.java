@@ -3,6 +3,7 @@ package org.mediasoup.droid;
 import androidx.annotation.Nullable;
 
 import org.webrtc.CalledByNative;
+import org.webrtc.CalledByNativeUnchecked;
 import org.webrtc.MediaStreamTrack;
 import org.webrtc.RTCUtils;
 
@@ -16,13 +17,29 @@ public class Consumer {
      *
      * @param consumer The consumer instance executing this method.
      */
-    @CalledByNative("Listener")
+    @CalledByNativeUnchecked("Listener")
     void onTransportClose(Consumer consumer);
   }
 
   private final long mNativeConsumer;
 
   @Nullable private final MediaStreamTrack mCachedTrack;
+
+  // Set once produced or consumed. Closing and statistics go through the transport, which another
+  // thread may be disposing.
+  @Nullable volatile Transport mTransport;
+
+  private boolean enterTransport() {
+    Transport transport = mTransport;
+    // false: the transport is disposed, hence this object is closed and does not reach for it.
+    return transport != null && transport.enter();
+  }
+
+  private void leaveTransport(boolean entered) {
+    if (entered) {
+      mTransport.leave();
+    }
+  }
 
   @CalledByNative
   public Consumer(long nativeConsumer) {
@@ -118,7 +135,12 @@ public class Consumer {
    * @throws MediasoupException
    */
   public String getStats() throws MediasoupException {
-    return nativeGetStats(mNativeConsumer);
+    boolean entered = enterTransport();
+    try {
+      return nativeGetStats(mNativeConsumer);
+    } finally {
+      leaveTransport(entered);
+    }
   }
 
   /**
@@ -126,7 +148,12 @@ public class Consumer {
    * (and vice-versa).
    */
   public void close() {
-    nativeClose(mNativeConsumer);
+    boolean entered = enterTransport();
+    try {
+      nativeClose(mNativeConsumer);
+    } finally {
+      leaveTransport(entered);
+    }
   }
 
   private static native String nativeGetNativeId(long consumer);

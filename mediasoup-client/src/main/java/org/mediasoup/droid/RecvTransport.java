@@ -6,15 +6,15 @@ public class RecvTransport extends Transport {
 
   public interface Listener extends Transport.Listener {}
 
-  private long mNativeTransport;
+  private volatile long mNativeTransport;
 
   @CalledByNative
   public RecvTransport(long nativeTransport) {
     mNativeTransport = nativeTransport;
   }
 
-  public void dispose() {
-    checkTransportExists();
+  @Override
+  void freeNativeTransport() {
     nativeFreeTransport(mNativeTransport);
     mNativeTransport = 0;
   }
@@ -22,12 +22,6 @@ public class RecvTransport extends Transport {
   @Override
   public long getNativeTransport() {
     return nativeGetNativeTransport(mNativeTransport);
-  }
-
-  private void checkTransportExists() {
-    if (mNativeTransport == 0) {
-      throw new IllegalStateException("RecvTransport has been disposed.");
-    }
   }
 
   /**
@@ -67,8 +61,16 @@ public class RecvTransport extends Transport {
       String rtpParameters,
       String appData)
       throws MediasoupException {
-    checkTransportExists();
-    return nativeConsume(mNativeTransport, listener, id, producerId, kind, rtpParameters, appData);
+    enterOrThrow();
+    try {
+      Consumer consumer =
+          nativeConsume(
+              mNativeTransport, listener, id, producerId, kind, rtpParameters, appData);
+      consumer.mTransport = this;
+      return consumer;
+    } finally {
+      leave();
+    }
   }
 
   /**
@@ -106,9 +108,16 @@ public class RecvTransport extends Transport {
       String label,
       String protocol,
       String appData) {
-    checkTransportExists();
-    return nativeConsumeData(
-        mNativeTransport, listener, id, producerId, streamId, label, protocol, appData);
+    enterOrThrow();
+    try {
+      DataConsumer consumer =
+          nativeConsumeData(
+              mNativeTransport, listener, id, producerId, streamId, label, protocol, appData);
+      consumer.mTransport = this;
+      return consumer;
+    } finally {
+      leave();
+    }
   }
 
   private static native long nativeGetNativeTransport(long transport);

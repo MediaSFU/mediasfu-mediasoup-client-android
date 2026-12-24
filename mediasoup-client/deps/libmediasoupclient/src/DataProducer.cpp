@@ -89,10 +89,8 @@ namespace mediasoupclient
 	{
 		MSC_TRACE();
 
-		if (this->closed)
+		if (this->closed.exchange(true))
 			return;
-
-		this->closed = true;
 		this->dataChannel->Close();
 		this->privateListener->OnClose(this);
 	}
@@ -107,16 +105,15 @@ namespace mediasoupclient
 	/**
 	 * Transport was closed.
 	 */
-	void DataProducer::TransportClosed()
+	void DataProducer::TransportClosed(bool notify)
 	{
 		MSC_TRACE();
 
-		if (this->closed)
+		if (this->closed.exchange(true))
 			return;
-
-		this->closed = true;
 		this->dataChannel->Close();
-		this->listener->OnTransportClose(this);
+		if (notify)
+			this->listener->OnTransportClose(this);
 	}
 
 	// The data channel state has changed.

@@ -130,6 +130,14 @@ JNI_GENERATOR_EXPORT void Java_org_mediasoup_droid_Transport_nativeClose(
   return JNI_Transport_Close(env, base::android::JavaParamRef<jobject>(env, jcaller));
 }
 
+static void JNI_Transport_Discard(JNIEnv* env, const base::android::JavaParamRef<jobject>& jcaller);
+
+JNI_GENERATOR_EXPORT void Java_org_mediasoup_droid_Transport_nativeDiscard(
+    JNIEnv* env,
+    jobject jcaller) {
+  return JNI_Transport_Discard(env, base::android::JavaParamRef<jobject>(env, jcaller));
+}
+
 
 static std::atomic<jmethodID> g_org_mediasoup_droid_Transport_getNativeTransport(nullptr);
 static jlong Java_Transport_getNativeTransport(JNIEnv* env, const base::android::JavaRef<jobject>&
@@ -161,7 +169,7 @@ static void Java_Listener_onConnect(JNIEnv* env, const base::android::JavaRef<jo
   CHECK_CLAZZ(env, obj.obj(),
       org_mediasoup_droid_Transport_00024Listener_clazz(env));
 
-  jni_generator::JniJavaCallContextChecked call_context;
+  jni_generator::JniJavaCallContextUnchecked call_context;
   call_context.Init<
       base::android::MethodID::TYPE_INSTANCE>(
           env,
@@ -171,7 +179,7 @@ static void Java_Listener_onConnect(JNIEnv* env, const base::android::JavaRef<jo
           &g_org_mediasoup_droid_Transport_00024Listener_onConnect);
 
      env->CallVoidMethod(obj.obj(),
-          call_context.base.method_id, transport.obj(), dtlsParameters.obj());
+          call_context.method_id, transport.obj(), dtlsParameters.obj());
 }
 
 static std::atomic<jmethodID>

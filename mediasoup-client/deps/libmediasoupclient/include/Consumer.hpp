@@ -1,6 +1,7 @@
 #ifndef MSC_CONSUMER_HPP
 #define MSC_CONSUMER_HPP
 
+#include <atomic>
 #include <json.hpp>
 #include <api/media_stream_interface.h> // webrtc::MediaStreamTrackInterface
 #include <api/rtp_receiver_interface.h> // webrtc::RtpReceiverInterface
@@ -58,7 +59,7 @@ namespace mediasoupclient
 		void Resume();
 
 	private:
-		void TransportClosed();
+		void TransportClosed(bool notify);
 
 		// RecvTransport will create instances and call private member TransporClosed.
 		friend RecvTransport;
@@ -75,7 +76,7 @@ namespace mediasoupclient
 		// Producer Id.
 		std::string producerId;
 		// Closed flag.
-		bool closed{ false };
+		std::atomic<bool> closed{ false };
 		// Associated RTCRtpReceiver.
 		webrtc::RtpReceiverInterface* rtpReceiver{ nullptr };
 		// Local track.

@@ -3,6 +3,7 @@ package org.mediasoup.droid;
 import androidx.annotation.Nullable;
 
 import org.webrtc.CalledByNative;
+import org.webrtc.CalledByNativeUnchecked;
 import org.webrtc.MediaStreamTrack;
 import org.webrtc.RTCUtils;
 
@@ -16,12 +17,28 @@ public class Producer {
      *
      * @param producer The producer instance executing this method.
      */
-    @CalledByNative("Listener")
+    @CalledByNativeUnchecked("Listener")
     void onTransportClose(Producer producer);
   }
 
   private final long mNativeProducer;
   @Nullable private MediaStreamTrack mCachedTrack;
+
+  // Set once produced or consumed. Closing and statistics go through the transport, which another
+  // thread may be disposing.
+  @Nullable volatile Transport mTransport;
+
+  private boolean enterTransport() {
+    Transport transport = mTransport;
+    // false: the transport is disposed, hence this object is closed and does not reach for it.
+    return transport != null && transport.enter();
+  }
+
+  private void leaveTransport(boolean entered) {
+    if (entered) {
+      mTransport.leave();
+    }
+  }
 
   @CalledByNative
   public Producer(long nativeProducer) {
@@ -104,7 +121,12 @@ public class Producer {
    * @throws MediasoupException
    */
   public void setMaxSpatialLayer(int layer) throws MediasoupException {
-    nativeSetMaxSpatialLayer(mNativeProducer, layer);
+    boolean entered = enterTransport();
+    try {
+      nativeSetMaxSpatialLayer(mNativeProducer, layer);
+    } finally {
+      leaveTransport(entered);
+    }
   }
 
   /** Pauses the producer (no RTP is sent to the server). */
@@ -120,7 +142,12 @@ public class Producer {
    */
   public void replaceTrack(MediaStreamTrack track) throws MediasoupException {
     long nativeMediaStreamTrack = RTCUtils.getNativeMediaStreamTrack(track);
-    nativeReplaceTrack(mNativeProducer, nativeMediaStreamTrack);
+    boolean entered = enterTransport();
+    try {
+      nativeReplaceTrack(mNativeProducer, nativeMediaStreamTrack);
+    } finally {
+      leaveTransport(entered);
+    }
     mCachedTrack = track;
   }
 
@@ -129,12 +156,22 @@ public class Producer {
    * instance.
    */
   public String getStats() throws MediasoupException {
-    return nativeGetStats(mNativeProducer);
+    boolean entered = enterTransport();
+    try {
+      return nativeGetStats(mNativeProducer);
+    } finally {
+      leaveTransport(entered);
+    }
   }
 
   /** Closes the producer. No more media is transmitted. */
   public void close() {
-    nativeClose(mNativeProducer);
+    boolean entered = enterTransport();
+    try {
+      nativeClose(mNativeProducer);
+    } finally {
+      leaveTransport(entered);
+    }
   }
 
   private static native String nativeGetId(long producer);

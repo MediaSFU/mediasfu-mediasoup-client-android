@@ -4,6 +4,7 @@
 #include "Producer.hpp"
 #include "common_jni.h"
 #include <jni.h>
+#include <mutex>
 
 namespace mediasoupclient
 {
@@ -22,11 +23,14 @@ public:
 	void SetJProducer(JNIEnv* env, const JavaRef<jobject>& j_producer)
 	{
 		(void)env;
+		const std::lock_guard<std::mutex> lock(mutex_);
 		j_producer_ = j_producer;
 	}
 
 private:
 	webrtc::ScopedJavaGlobalRef<jobject> j_listener_;
+	// j_producer_ is set after the native object exists, maybe while another thread closes the transport.
+	std::mutex mutex_;
 	webrtc::ScopedJavaGlobalRef<jobject> j_producer_;
 };
 

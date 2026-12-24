@@ -1,6 +1,7 @@
 package org.mediasoup.droid;
 
 import org.webrtc.CalledByNative;
+import org.webrtc.CalledByNativeUnchecked;
 
 /**
  * A Transport instance in <b>libmediasoupclient</b> represents the local side of a <a
@@ -15,13 +16,78 @@ import org.webrtc.CalledByNative;
  */
 public abstract class Transport {
 
+  private final Object mUseLock = new Object();
+  private int mUsers = 0;
+  private boolean mDisposed = false;
+
+  /**
+   * Marks the native transport as in use, so that {@link #dispose()} in another thread frees it only
+   * after {@link #leave()}.
+   *
+   * @return false if the native transport is gone.
+   */
+  final boolean enter() {
+    synchronized (mUseLock) {
+      if (mDisposed && mUsers == 0) {
+        return false;
+      }
+      mUsers++;
+      return true;
+    }
+  }
+
+  final void enterOrThrow() {
+    if (!enter()) {
+      throw new IllegalStateException(getClass().getSimpleName() + " has been disposed.");
+    }
+  }
+
+  final void leave() {
+    boolean free;
+    synchronized (mUseLock) {
+      mUsers--;
+      free = mDisposed && mUsers == 0;
+    }
+    if (free) {
+      freeNativeTransport();
+    }
+  }
+
+  abstract void freeNativeTransport();
+
+  /**
+   * Releases the native memory. A transport that is still open is closed first, without calling
+   * onTransportClose; call {@link #close()} before if you want those. When another thread is still
+   * inside a call on this transport, the memory is released as soon as that call returns. No method
+   * of this transport can be used afterwards.
+   */
+  public void dispose() {
+    enterOrThrow();
+    try {
+      synchronized (mUseLock) {
+        if (mDisposed) {
+          throw new IllegalStateException(getClass().getSimpleName() + " has been disposed.");
+        }
+        mDisposed = true;
+      }
+      nativeDiscard();
+    } finally {
+      leave();
+    }
+  }
+
   /**
    * Transport identifier. It matches the <b>id</b> of the server side transport.
    *
    * @return const std::string&
    */
   public String getId() {
-    return nativeGetId();
+    enterOrThrow();
+    try {
+      return nativeGetId();
+    } finally {
+      leave();
+    }
   }
 
   /**
@@ -31,7 +97,12 @@ public abstract class Transport {
    *     href="https://w3c.github.io/webrtc-pc/#rtcpeerconnectionstate-enum">RTCPeerConnectionState</a>
    */
   public String getConnectionState() {
-    return nativeGetConnectionState();
+    enterOrThrow();
+    try {
+      return nativeGetConnectionState();
+    } finally {
+      leave();
+    }
   }
 
   /**
@@ -41,7 +112,12 @@ public abstract class Transport {
    * @return const nlohmann::json&
    */
   public String getAppData() {
-    return nativeGetAppData();
+    enterOrThrow();
+    try {
+      return nativeGetAppData();
+    } finally {
+      leave();
+    }
   }
 
   /**
@@ -53,7 +129,12 @@ public abstract class Transport {
    * @throws MediasoupException
    */
   public String getStats() throws MediasoupException {
-    return nativeGetStats();
+    enterOrThrow();
+    try {
+      return nativeGetStats();
+    } finally {
+      leave();
+    }
   }
 
   /**
@@ -62,7 +143,12 @@ public abstract class Transport {
    * @return bool
    */
   public boolean isClosed() {
-    return nativeIsClosed();
+    enterOrThrow();
+    try {
+      return nativeIsClosed();
+    } finally {
+      leave();
+    }
   }
 
   /**
@@ -73,7 +159,12 @@ public abstract class Transport {
    * @throws MediasoupException
    */
   public void restartIce(String iceParameters) throws MediasoupException {
-    nativeRestartIce(iceParameters);
+    enterOrThrow();
+    try {
+      nativeRestartIce(iceParameters);
+    } finally {
+      leave();
+    }
   }
 
   /**
@@ -83,12 +174,22 @@ public abstract class Transport {
    * @throws MediasoupException
    */
   public void updateIceServers(String iceServers) throws MediasoupException {
-    nativeUpdateIceServers(iceServers);
+    enterOrThrow();
+    try {
+      nativeUpdateIceServers(iceServers);
+    } finally {
+      leave();
+    }
   }
 
   /** Closes the transport, including all its producers and consumers. */
   public void close() {
-    nativeClose();
+    enterOrThrow();
+    try {
+      nativeClose();
+    } finally {
+      leave();
+    }
   }
 
   @CalledByNative
@@ -103,7 +204,7 @@ public abstract class Transport {
      * @param transport Transport instance.
      * @param dtlsParameters Local DTLS parameters.
      */
-    @CalledByNative("Listener")
+    @CalledByNativeUnchecked("Listener")
     void onConnect(Transport transport, String dtlsParameters);
 
     /**
@@ -134,4 +235,6 @@ public abstract class Transport {
   private native void nativeUpdateIceServers(String iceServers);
 
   private native void nativeClose();
+
+  private native void nativeDiscard();
 }
