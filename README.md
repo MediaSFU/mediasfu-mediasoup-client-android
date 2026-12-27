@@ -251,6 +251,8 @@ This project is a fork of the excellent work by:
 
 ---
 
+**More from MediaSFU:** [SDKs with finished video rooms](https://mediasfu.com/docs/sdks/) · [Sign language](https://mediasfu.com/sign-language) (an avatar signs what people say) · [Meeting Assist](https://mediasfu.com/meeting-assist) (live translation, captions and AI notes in your Zoom, Teams or Google Meet calls)
+
 ## 📚 Related MediaSFU SDKs
 
 <table>
