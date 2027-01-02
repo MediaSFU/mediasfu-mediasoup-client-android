@@ -84,7 +84,7 @@ mavenPublishing {
     
     pom {
         name = "mediasoup-client"
-        description = "MediaSFU fork of mediasoup android client with H264/PCMU/PCMA codec support and WebRTC M137"
+        description = "MediaSFU fork of mediasoup android client with H264/PCMU/PCMA codec support"
         inceptionYear = "2025"
         url = "https://github.com/MediaSFU/mediasfu-mediasoup-client-android"
         

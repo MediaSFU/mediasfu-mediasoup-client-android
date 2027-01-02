@@ -16,58 +16,18 @@
   <a href="https://mediasfu.com"><img src="https://img.shields.io/badge/Built%20with-MediaSFU-blue" alt="Built with MediaSFU"></a>
   <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-3DDC84?style=flat&logo=android&logoColor=white" alt="Android"></a>
   <a href="https://mediasoup.org"><img src="https://img.shields.io/badge/mediasoup-v3-orange" alt="mediasoup v3"></a>
-  <a href="https://webrtc.org"><img src="https://img.shields.io/badge/WebRTC-M137-brightgreen" alt="WebRTC M137"></a>
 </p>
 
 ---
 
 # mediasfu-mediasoup-client-android
 
-**MediaSFU's maintained fork** of [haiyangwu/mediasoup-client-android](https://github.com/haiyangwu/mediasoup-client-android) with WebRTC M137 and extended codec support.
+**MediaSFU's maintained fork** of [haiyangwu/mediasoup-client-android](https://github.com/haiyangwu/mediasoup-client-android), with H.264, PCMU and PCMA compiled in.
 
-## 🔧 What We Changed
+## 🎞️ Codecs
 
-This fork includes significant modifications from the original:
-
-### 1. WebRTC M137 Migration (Complete JNI Rewrite)
-
-The original library used WebRTC M114. We migrated to **WebRTC M137**, which required a **complete rewrite of the JNI layer** (23 files) due to breaking API changes:
-
-- `ScopedJavaGlobalRef` now uses move-only semantics (copy assignment deleted)
-- Updated callback patterns and listener registration
-- `AddTransceiver` signature changes
-- Header reorganization for M137 compatibility
-
-**Files rewritten:**
-- `scoped_java_ref.h`, `jni_onload.cpp`, `jni_generator_helper.cpp`
-- `transport_jni.cpp`, `peerconnection_jni.cpp`, `device_jni.cpp`
-- `producer_jni.cpp`, `consumer_jni.cpp`, `data_producer_jni.cpp`, `data_consumer_jni.cpp`
-- And 13 more header/implementation files
-
-### 2. Custom WebRTC Build with Extended Codecs
-
-The original used default WebRTC builds which **did not include H264, PCMU, or PCMA codecs**. We built a custom WebRTC AAR with these flags:
-
-```
-rtc_use_h264=true
-rtc_include_ilbc=true
-rtc_include_legacy_audio_device=true
-```
-
-**Codecs now enabled:**
-
-| Codec | Type | Use Case |
-|-------|------|----------|
-| **H.264** | Video | Hardware-accelerated video encoding/decoding |
-| **PCMU** | Audio | G.711 μ-law (North America/Japan telephony) |
-| **PCMA** | Audio | G.711 A-law (Europe/International telephony) |
-| VP8, VP9 | Video | Software video codecs (already in original) |
-| Opus | Audio | Modern audio codec (already in original) |
-
-### 3. Security Updates
-
-- Latest WebRTC security patches from M137
-- Removed insecure build configurations
+- **Video:** H.264, VP8, VP9
+- **Audio:** Opus, PCMU (G.711 μ-law), PCMA (G.711 A-law)
 
 ---
 
@@ -87,26 +47,13 @@ The dependency version above is sourced from `version.properties`. Maintainers c
 
 ### Manual AAR
 
-Download from [Releases](https://github.com/MediaSFU/mediasfu-mediasoup-client-android/releases):
+Download `mediasoup-client-<version>.aar` from [Maven Central](https://repo1.maven.org/maven2/com/mediasfu/mediasoup-client/):
 
 ```groovy
 dependencies {
-    implementation files('libs/mediasoup-client-release.aar')
+    implementation files('libs/mediasoup-client-<version>.aar')
 }
 ```
-
----
-
-## 🔄 Comparison with Original
-
-| Feature | Original (haiyangwu v3.4.0) | MediaSFU Fork |
-|---------|---------------------------|----------------------|
-| WebRTC Version | M114 | **M137** |
-| H.264 Codec | ❌ Not compiled | ✅ **Enabled** |
-| PCMU/PCMA | ❌ Not compiled | ✅ **Enabled** |
-| JNI Layer | Legacy API | **M137 move semantics** |
-| Maintenance | Last update: 2022 | **Active (2025)** |
-| Security Patches | M114 level | **M137 level** |
 
 ---
 
@@ -154,7 +101,6 @@ SendTransport sendTransport = device.createSendTransport(
     listener, transportId, iceParameters, iceCandidates, dtlsParameters
 );
 
-// Now with H.264 and PCMU/PCMA available!
 Producer videoProducer = sendTransport.produce(
     producerListener, videoTrack, encodings, codecOptions, codec
 );
@@ -204,40 +150,39 @@ Consumer consumer = recvTransport.consume(
 
 ### Prerequisites
 
-- Ubuntu 20.04/22.04 (for WebRTC build)
-- 16+ CPU cores, 64 GB RAM, 250 GB disk
 - NDK 26.1.10909125
 - CMake 3.22+
 
 ### Build Steps
 
+The prebuilt `libwebrtc.a` files are stored with Git LFS, and downloading them from this repository
+does not work at the moment. The original project has the same files with the same checksums, so clone
+without them and fetch them from there (about 500 MB):
+
 ```bash
-git clone https://github.com/MediaSFU/mediasfu-mediasoup-client-android.git
+GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/MediaSFU/mediasfu-mediasoup-client-android.git
 cd mediasfu-mediasoup-client-android
-./gradlew :mediasoup-client:assembleRelease
+
+for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+  file=mediasoup-client/deps/webrtc/lib/$abi/libwebrtc.a
+  curl -fL -o $file https://media.githubusercontent.com/media/haiyangwu/mediasoup-client-android/dc3d812974991d9b94efbc303aa2deb358928546/$file
+done
+
+cp gradle.properties.template gradle.properties
+sh gradlew :mediasoup-client:assembleRelease
 ```
 
 ---
 
 ## 🛠️ Technical Details
 
-### JNI Migration Summary
-
-| Component | Changes Made |
-|-----------|-------------|
-| `scoped_java_ref.h` | Foundation header for M137 move semantics |
-| `transport_jni.cpp` | Dual listener pattern, most complex file |
-| `peerconnection_jni.cpp` | Critical `AddTransceiver` signature fix |
-| `jni_onload.cpp` | JNI initialization for M137 |
-| All `*_jni.cpp` files | Updated to use move-assign instead of copy |
-
 ### Dependencies
 
 | Dependency | Version | Notes |
 |------------|---------|-------|
-| WebRTC | M137 (branch-heads/6151) | Custom build with H264/PCMU/PCMA |
+| WebRTC | Prebuilt static library | With H.264, PCMU and PCMA |
 | libmediasoupclient | 3.x | C++ mediasoup client library |
-| AndroidX AppCompat | 1.1.0 | Compatibility library |
+| AndroidX AppCompat | 1.6.1 | Compatibility library |
 
 ---
 
